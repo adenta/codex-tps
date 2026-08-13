@@ -35,6 +35,18 @@ The equivalent module entry point is:
 uv run python -m codex_tps SESSION_ID
 ```
 
+Filter responses by their completion time with `--since`, `--until`, or both.
+The bounds are inclusive and must be ISO 8601 timestamps with `Z` or an explicit
+UTC offset:
+
+```bash
+codex-tps SESSION_ID --since 2026-08-13T12:00:00Z
+codex-tps SESSION_ID --until 2026-08-13T14:30:00+00:00
+uv run python -m codex_tps SESSION_ID \
+  --since 2026-08-13T12:00:00Z \
+  --until 2026-08-13T14:30:00Z
+```
+
 You can also install the command through UV:
 
 ```bash
