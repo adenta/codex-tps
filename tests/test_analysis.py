@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from codex_tps.analysis import (
     CodexTpsError,
     analyze_rollout,
+    filter_responses,
     find_rollout,
     resolve_codex_home,
 )
@@ -123,6 +125,39 @@ def test_analyzes_responses_and_excludes_tool_runtime(tmp_path: Path) -> None:
     assert second.elapsed_seconds == pytest.approx(4.0)
     assert second.effective_tps == pytest.approx(20.0)
     assert second.turn_response_index == 2
+
+
+def test_filters_responses_by_inclusive_completion_time(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+    result = analyze_rollout(rollout, SESSION_ID)
+    first, second = result.samples
+
+    assert filter_responses(result, since=second.completed_at).samples == (second,)
+    assert filter_responses(result, until=first.completed_at).samples == (first,)
+    assert filter_responses(
+        result,
+        since=first.completed_at,
+        until=first.completed_at,
+    ).samples == (first,)
+
+
+def test_rejects_invalid_or_empty_response_time_ranges(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+    result = analyze_rollout(rollout, SESSION_ID)
+
+    with pytest.raises(CodexTpsError, match="--since must be earlier"):
+        filter_responses(
+            result,
+            since=result.samples[1].completed_at,
+            until=result.samples[0].completed_at,
+        )
+    with pytest.raises(CodexTpsError, match="matched the requested time range"):
+        filter_responses(
+            result,
+            since=datetime.fromisoformat("2026-08-14T00:00:00+00:00"),
+        )
 
 
 def test_finds_active_and_archived_rollouts(tmp_path: Path) -> None:

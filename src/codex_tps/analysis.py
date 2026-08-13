@@ -8,7 +8,7 @@ out of the throughput calculation.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import json
 import os
@@ -276,6 +276,30 @@ def analyze_rollout(
         samples=tuple(samples),
         warnings=tuple(warnings),
     )
+
+
+def filter_responses(
+    result: AnalysisResult,
+    *,
+    since: datetime | None = None,
+    until: datetime | None = None,
+) -> AnalysisResult:
+    """Return responses completed within the inclusive time bounds."""
+
+    if since is not None and until is not None and since > until:
+        raise CodexTpsError("--since must be earlier than or equal to --until")
+
+    samples = tuple(
+        sample
+        for sample in result.samples
+        if (since is None or sample.completed_at >= since)
+        and (until is None or sample.completed_at <= until)
+    )
+    if not samples:
+        raise CodexTpsError(
+            "no measurable model responses matched the requested time range"
+        )
+    return replace(result, samples=samples)
 
 
 def _iter_jsonl(
