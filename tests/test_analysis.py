@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -123,6 +124,44 @@ def test_analyzes_responses_and_excludes_tool_runtime(tmp_path: Path) -> None:
     assert second.elapsed_seconds == pytest.approx(4.0)
     assert second.effective_tps == pytest.approx(20.0)
     assert second.turn_response_index == 2
+
+
+def test_filters_responses_by_inclusive_completion_time(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+    first_completion = datetime.fromisoformat("2026-08-13T12:00:05+00:00")
+    between_responses = datetime.fromisoformat("2026-08-13T12:00:06+00:00")
+
+    since_result = analyze_rollout(
+        rollout, SESSION_ID, since=between_responses
+    )
+    until_result = analyze_rollout(
+        rollout, SESSION_ID, until=first_completion
+    )
+    bounded_result = analyze_rollout(
+        rollout,
+        SESSION_ID,
+        since=first_completion,
+        until=first_completion,
+    )
+
+    assert [sample.response_index for sample in since_result.samples] == [2]
+    assert [sample.response_index for sample in until_result.samples] == [1]
+    assert [sample.response_index for sample in bounded_result.samples] == [1]
+
+
+def test_rejects_invalid_or_empty_time_ranges(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+    after_session = datetime.fromisoformat("2026-08-13T13:00:00+00:00")
+    before_session = datetime.fromisoformat("2026-08-13T11:00:00+00:00")
+
+    with pytest.raises(CodexTpsError, match="not be later"):
+        analyze_rollout(
+            rollout, SESSION_ID, since=after_session, until=before_session
+        )
+    with pytest.raises(CodexTpsError, match="matched the requested time range"):
+        analyze_rollout(rollout, SESSION_ID, since=after_session)
 
 
 def test_finds_active_and_archived_rollouts(tmp_path: Path) -> None:

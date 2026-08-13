@@ -3,7 +3,9 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-from codex_tps.cli import main
+import pytest
+
+from codex_tps.cli import build_parser, main
 from test_analysis import SESSION_ID, sample_records, write_rollout
 
 
@@ -47,3 +49,39 @@ def test_cli_writes_csv_and_png(tmp_path: Path, capsys) -> None:
     assert "Analyzed 2 model responses" in output
     assert "Median effective TPS: 22.5" in output
 
+
+def test_cli_applies_combined_inclusive_time_filters(tmp_path: Path, capsys) -> None:
+    codex_home = tmp_path / "codex-home"
+    output_dir = tmp_path / "reports"
+    rollout = codex_home / "sessions" / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+
+    exit_code = main(
+        [
+            SESSION_ID,
+            "--codex-home",
+            str(codex_home),
+            "--output-dir",
+            str(output_dir),
+            "--since",
+            "2026-08-13T08:00:05-04:00",
+            "--until",
+            "2026-08-13T12:00:05Z",
+        ]
+    )
+
+    assert exit_code == 0
+    with (output_dir / f"codex-tps-{SESSION_ID}.csv").open(
+        newline="", encoding="utf-8"
+    ) as stream:
+        rows = list(csv.DictReader(stream))
+    assert [row["response_index"] for row in rows] == ["1"]
+    assert "Analyzed 1 model responses" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("option", ["--since", "--until"])
+def test_cli_rejects_timestamps_without_timezone(option: str) -> None:
+    parser = build_parser()
+
+    with pytest.raises(SystemExit):
+        parser.parse_args([SESSION_ID, option, "2026-08-13T12:00:00"])
