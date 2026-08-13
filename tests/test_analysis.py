@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -123,6 +124,67 @@ def test_analyzes_responses_and_excludes_tool_runtime(tmp_path: Path) -> None:
     assert second.elapsed_seconds == pytest.approx(4.0)
     assert second.effective_tps == pytest.approx(20.0)
     assert second.turn_response_index == 2
+
+
+def test_filters_responses_since(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+
+    result = analyze_rollout(
+        rollout,
+        SESSION_ID,
+        since=datetime.fromisoformat("2026-08-13T12:00:05.001+00:00"),
+    )
+
+    assert [sample.response_index for sample in result.samples] == [2]
+
+
+def test_filters_responses_until_inclusively(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+
+    result = analyze_rollout(
+        rollout,
+        SESSION_ID,
+        until=datetime.fromisoformat("2026-08-13T12:00:05+00:00"),
+    )
+
+    assert [sample.response_index for sample in result.samples] == [1]
+
+
+def test_filters_responses_between_inclusive_bounds(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+    first_completed_at = datetime.fromisoformat("2026-08-13T12:00:05+00:00")
+
+    result = analyze_rollout(
+        rollout,
+        SESSION_ID,
+        since=first_completed_at,
+        until=first_completed_at,
+    )
+
+    assert [sample.response_index for sample in result.samples] == [1]
+
+
+def test_rejects_empty_or_reversed_time_range(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+
+    with pytest.raises(CodexTpsError, match="no model responses matched"):
+        analyze_rollout(
+            rollout,
+            SESSION_ID,
+            since=datetime.fromisoformat("2026-08-13T13:00:00+00:00"),
+        )
+
+    with pytest.raises(CodexTpsError, match="--since must be at or before --until"):
+        analyze_rollout(
+            rollout,
+            SESSION_ID,
+            since=datetime.fromisoformat("2026-08-13T13:00:00+00:00"),
+            until=datetime.fromisoformat("2026-08-13T12:00:00+00:00"),
+        )
 
 
 def test_finds_active_and_archived_rollouts(tmp_path: Path) -> None:

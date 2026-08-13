@@ -114,8 +114,13 @@ def analyze_rollout(
     rollout_path: Path,
     expected_session_id: str,
     codex_home: Path | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> AnalysisResult:
     """Produce one effective-throughput sample for each measurable response."""
+
+    if since is not None and until is not None and since > until:
+        raise CodexTpsError("--since must be at or before --until")
 
     samples: list[ResponseSample] = []
     warnings: list[str] = []
@@ -269,11 +274,20 @@ def analyze_rollout(
             "the rollout did not contain any measurable model responses with token usage"
         )
 
+    filtered_samples = tuple(
+        sample
+        for sample in samples
+        if (since is None or sample.completed_at >= since)
+        and (until is None or sample.completed_at <= until)
+    )
+    if not filtered_samples:
+        raise CodexTpsError("no model responses matched the requested time range")
+
     return AnalysisResult(
         session_id=session_id,
         codex_home=(codex_home or _infer_codex_home(rollout_path)).resolve(),
         rollout_path=rollout_path,
-        samples=tuple(samples),
+        samples=filtered_samples,
         warnings=tuple(warnings),
     )
 
