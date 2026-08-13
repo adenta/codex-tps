@@ -9,7 +9,7 @@ out of the throughput calculation.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -114,8 +114,17 @@ def analyze_rollout(
     rollout_path: Path,
     expected_session_id: str,
     codex_home: Path | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> AnalysisResult:
     """Produce one effective-throughput sample for each measurable response."""
+
+    if (
+        since is not None
+        and until is not None
+        and _comparable_timestamp(since) > _comparable_timestamp(until)
+    ):
+        raise CodexTpsError("--since must be earlier than or equal to --until")
 
     samples: list[ResponseSample] = []
     warnings: list[str] = []
@@ -269,6 +278,18 @@ def analyze_rollout(
             "the rollout did not contain any measurable model responses with token usage"
         )
 
+    if since is not None or until is not None:
+        samples = [
+            sample
+            for sample in samples
+            if (since is None or _at_or_after(sample.completed_at, since))
+            and (until is None or _at_or_before(sample.completed_at, until))
+        ]
+        if not samples:
+            raise CodexTpsError(
+                "no measurable model responses matched the requested time range"
+            )
+
     return AnalysisResult(
         session_id=session_id,
         codex_home=(codex_home or _infer_codex_home(rollout_path)).resolve(),
@@ -310,6 +331,22 @@ def _iter_jsonl(
 
 def _parse_timestamp(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _at_or_after(value: datetime, boundary: datetime) -> bool:
+    return _comparable_timestamp(value) >= _comparable_timestamp(boundary)
+
+
+def _at_or_before(value: datetime, boundary: datetime) -> bool:
+    return _comparable_timestamp(value) <= _comparable_timestamp(boundary)
+
+
+def _comparable_timestamp(value: datetime) -> datetime:
+    """Normalize timestamps for comparisons, treating offset-free values as UTC."""
+
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 def _infer_codex_home(rollout_path: Path) -> Path:

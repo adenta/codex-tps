@@ -3,6 +3,8 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
+import pytest
+
 from codex_tps.cli import main
 from test_analysis import SESSION_ID, sample_records, write_rollout
 
@@ -47,3 +49,53 @@ def test_cli_writes_csv_and_png(tmp_path: Path, capsys) -> None:
     assert "Analyzed 2 model responses" in output
     assert "Median effective TPS: 22.5" in output
 
+
+@pytest.mark.parametrize(
+    ("time_arguments", "expected_index"),
+    [
+        (["--since", "2026-08-13T12:00:05.001Z"], "2"),
+        (["--until", "2026-08-13T12:00:05Z"], "1"),
+        (
+            [
+                "--since",
+                "2026-08-13T08:00:05-04:00",
+                "--until",
+                "2026-08-13T12:00:05Z",
+            ],
+            "1",
+        ),
+    ],
+)
+def test_cli_filters_responses_by_time(
+    tmp_path: Path,
+    capsys,
+    time_arguments: list[str],
+    expected_index: str,
+) -> None:
+    codex_home = tmp_path / "codex-home"
+    output_dir = tmp_path / "reports"
+    rollout = codex_home / "sessions" / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+
+    exit_code = main(
+        [
+            SESSION_ID,
+            "--codex-home",
+            str(codex_home),
+            "--output-dir",
+            str(output_dir),
+            *time_arguments,
+        ]
+    )
+
+    assert exit_code == 0
+    csv_path = output_dir / f"codex-tps-{SESSION_ID}.csv"
+    with csv_path.open(newline="", encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [row["response_index"] for row in rows] == [expected_index]
+    assert "Analyzed 1 model responses" in capsys.readouterr().out
+
+
+def test_cli_rejects_invalid_timestamp() -> None:
+    with pytest.raises(SystemExit):
+        main([SESSION_ID, "--since", "not-a-timestamp"])

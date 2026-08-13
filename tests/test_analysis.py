@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -123,6 +124,53 @@ def test_analyzes_responses_and_excludes_tool_runtime(tmp_path: Path) -> None:
     assert second.elapsed_seconds == pytest.approx(4.0)
     assert second.effective_tps == pytest.approx(20.0)
     assert second.turn_response_index == 2
+
+
+@pytest.mark.parametrize(
+    ("since", "until", "expected_indexes"),
+    [
+        (datetime(2026, 8, 13, 12, 0, 5, tzinfo=timezone.utc), None, [1, 2]),
+        (datetime(2026, 8, 13, 12, 0, 5, 1_000, tzinfo=timezone.utc), None, [2]),
+        (None, datetime(2026, 8, 13, 12, 0, 5, tzinfo=timezone.utc), [1]),
+        (
+            datetime(2026, 8, 13, 12, 0, 5, tzinfo=timezone.utc),
+            datetime(2026, 8, 13, 12, 0, 19, 1_000, tzinfo=timezone.utc),
+            [1, 2],
+        ),
+    ],
+)
+def test_filters_responses_by_inclusive_completion_time(
+    tmp_path: Path,
+    since: datetime | None,
+    until: datetime | None,
+    expected_indexes: list[int],
+) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+
+    result = analyze_rollout(rollout, SESSION_ID, since=since, until=until)
+
+    assert [sample.response_index for sample in result.samples] == expected_indexes
+
+
+def test_rejects_empty_or_reversed_time_range(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+
+    with pytest.raises(CodexTpsError, match="matched the requested time range"):
+        analyze_rollout(
+            rollout,
+            SESSION_ID,
+            since=datetime(2026, 8, 14, tzinfo=timezone.utc),
+        )
+
+    with pytest.raises(CodexTpsError, match="--since must be earlier"):
+        analyze_rollout(
+            rollout,
+            SESSION_ID,
+            since=datetime(2026, 8, 14, tzinfo=timezone.utc),
+            until=datetime(2026, 8, 13, tzinfo=timezone.utc),
+        )
 
 
 def test_finds_active_and_archived_rollouts(tmp_path: Path) -> None:
