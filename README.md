@@ -29,10 +29,26 @@ Choose a destination with `--output-dir`:
 uv run codex-tps SESSION_ID --output-dir ./reports
 ```
 
+Filter responses by their completion timestamps with `--since`, `--until`, or
+both. The bounds are inclusive and accept ISO 8601 UTC timestamps or timestamps
+with explicit offsets:
+
+```bash
+uv run codex-tps SESSION_ID --since 2026-08-13T12:00:00Z
+uv run codex-tps SESSION_ID --until 2026-08-13T17:00:00-04:00
+uv run codex-tps SESSION_ID \
+  --since 2026-08-13T12:00:00Z \
+  --until 2026-08-13T18:00:00Z
+```
+
+Offset-free timestamps are interpreted as UTC.
+
 The equivalent module entry point is:
 
 ```bash
-uv run python -m codex_tps SESSION_ID
+uv run python -m codex_tps SESSION_ID \
+  --since 2026-08-13T12:00:00Z \
+  --until 2026-08-13T18:00:00Z
 ```
 
 You can also install the command through UV:
