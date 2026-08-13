@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 import json
 from pathlib import Path
 
@@ -123,6 +124,44 @@ def test_analyzes_responses_and_excludes_tool_runtime(tmp_path: Path) -> None:
     assert second.elapsed_seconds == pytest.approx(4.0)
     assert second.effective_tps == pytest.approx(20.0)
     assert second.turn_response_index == 2
+
+
+def test_filters_responses_by_inclusive_completion_time(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+
+    first_boundary = datetime.fromisoformat("2026-08-13T12:00:05+00:00")
+    second_boundary = datetime.fromisoformat("2026-08-13T12:00:19.001+00:00")
+
+    since_result = analyze_rollout(
+        rollout, SESSION_ID, since=second_boundary
+    )
+    assert [sample.response_index for sample in since_result.samples] == [2]
+
+    until_result = analyze_rollout(
+        rollout, SESSION_ID, until=first_boundary
+    )
+    assert [sample.response_index for sample in until_result.samples] == [1]
+
+    combined_result = analyze_rollout(
+        rollout,
+        SESSION_ID,
+        since=first_boundary,
+        until=first_boundary,
+    )
+    assert [sample.response_index for sample in combined_result.samples] == [1]
+
+
+def test_reports_time_range_without_responses(tmp_path: Path) -> None:
+    rollout = tmp_path / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+
+    with pytest.raises(CodexTpsError, match="requested time range"):
+        analyze_rollout(
+            rollout,
+            SESSION_ID,
+            since=datetime.fromisoformat("2026-08-13T13:00:00+00:00"),
+        )
 
 
 def test_finds_active_and_archived_rollouts(tmp_path: Path) -> None:
