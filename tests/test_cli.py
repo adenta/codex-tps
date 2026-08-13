@@ -47,3 +47,30 @@ def test_cli_writes_csv_and_png(tmp_path: Path, capsys) -> None:
     assert "Analyzed 2 model responses" in output
     assert "Median effective TPS: 22.5" in output
 
+
+def test_cli_applies_time_filters(tmp_path: Path, capsys) -> None:
+    codex_home = tmp_path / "codex-home"
+    output_dir = tmp_path / "reports"
+    rollout = codex_home / "sessions" / f"rollout-{SESSION_ID}.jsonl"
+    write_rollout(rollout, sample_records())
+
+    exit_code = main(
+        [
+            SESSION_ID,
+            "--codex-home",
+            str(codex_home),
+            "--output-dir",
+            str(output_dir),
+            "--since",
+            "2026-08-13T12:00:05.001Z",
+            "--until",
+            "2026-08-13T12:00:19.001+00:00",
+        ]
+    )
+
+    assert exit_code == 0
+    csv_path = output_dir / f"codex-tps-{SESSION_ID}.csv"
+    with csv_path.open(newline="", encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [row["response_index"] for row in rows] == ["2"]
+    assert "Analyzed 1 model responses" in capsys.readouterr().out

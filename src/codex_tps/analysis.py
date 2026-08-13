@@ -114,8 +114,13 @@ def analyze_rollout(
     rollout_path: Path,
     expected_session_id: str,
     codex_home: Path | None = None,
+    *,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> AnalysisResult:
     """Produce one effective-throughput sample for each measurable response."""
+
+    _validate_time_range(since, until)
 
     samples: list[ResponseSample] = []
     warnings: list[str] = []
@@ -269,11 +274,23 @@ def analyze_rollout(
             "the rollout did not contain any measurable model responses with token usage"
         )
 
+    filtered_samples = tuple(
+        sample
+        for sample in samples
+        if (since is None or sample.completed_at >= since)
+        and (until is None or sample.completed_at <= until)
+    )
+    if not filtered_samples:
+        raise CodexTpsError(
+            "the rollout did not contain any measurable model responses in the "
+            "requested time range"
+        )
+
     return AnalysisResult(
         session_id=session_id,
         codex_home=(codex_home or _infer_codex_home(rollout_path)).resolve(),
         rollout_path=rollout_path,
-        samples=tuple(samples),
+        samples=filtered_samples,
         warnings=tuple(warnings),
     )
 
@@ -310,6 +327,16 @@ def _iter_jsonl(
 
 def _parse_timestamp(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _validate_time_range(
+    since: datetime | None, until: datetime | None
+) -> None:
+    for option, value in (("--since", since), ("--until", until)):
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise CodexTpsError(f"{option} timestamp must include a timezone")
+    if since is not None and until is not None and since > until:
+        raise CodexTpsError("--since must be earlier than or equal to --until")
 
 
 def _infer_codex_home(rollout_path: Path) -> Path:
